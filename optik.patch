@@ -1,0 +1,425 @@
+diff --git a/app/CMakeLists.txt b/app/CMakeLists.txt
+--- a/app/CMakeLists.txt
++++ b/app/CMakeLists.txt
+@@ -53 +53,2 @@ juce_add_binary_data(TSReborn_Art HEADER_NAME TsArt.h NAMESPACE TsArt
+-  SOURCES resources/ts10_logo.svg resources/ts12_logo.svg resources/fonts/EnsoniqVFD.otf)
++  SOURCES resources/ts10_logo.svg resources/ts12_logo.svg resources/fonts/EnsoniqVFD.otf
++  resources/fonts/SairaSemiCondensed-Medium.ttf)
+diff --git a/app/source/PanelEditor.cpp b/app/source/PanelEditor.cpp
+--- a/app/source/PanelEditor.cpp
++++ b/app/source/PanelEditor.cpp
+@@ -30 +30 @@ const juce::Colour kDecal{0xff97938f};
+-constexpr float kLabelGrow = 1.3f, kHeadGrow = 1.12f, kLineGap = 1.12f, kLabelRoom = 0.8f;
++constexpr float kLabelGrow = 1.3f, kHeadGrow = 1.12f, kLineGap = 1.12f, kLabelRoom = 0.90f;
+@@ -36 +36 @@ std::unique_ptr<juce::Drawable> art(const char* data, int size) {
+-const juce::Colour kBack{0xff0d0d0e}, kGroove{0xff08080a}, kEdge{0xff2a2b2e}, kButtonShade{0xff1f2023},
++const juce::Colour kBack{0xff0d0d0e}, kGroove{0xff08080a}, kEdge{0xff34363a}, kButtonShade{0xff1f2023},
+@@ -39 +39,14 @@ const juce::Colour kBack{0xff0d0d0e}, kGroove{0xff08080a}, kEdge{0xff2a2b2e}, kB
+-    kBlackShade{0xff2e2f33}, kRidge{0xff2b2c30}, kRidgeLine{0xff38393e}, kWheelEdge{0xff4a4c51};
++    kBlackShade{0xff2e2f33}, kRidge{0xff2b2c30}, kRidgeLine{0xff38393e}, kWheelEdge{0xff4a4c51},
++    kGreen{0xff63d3a4}, kViolet{0xffaea4ee}, kPatch{0xff8b8f92};
++
++juce::Colour inkColour(Ink i) {
++    switch (i) {
++        case Ink::Bright: return kBright;
++        case Ink::Dim: return kDim;
++        case Ink::Decal: return kDecal;
++        case Ink::Green: return kGreen;
++        case Ink::Violet: return kViolet;
++        case Ink::Text: break;
++    }
++    return kText;
++}
+@@ -54,3 +67,8 @@ void box(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour fill, juce::C
+-// A raised button: a bottom shade, pressed buttons drawn sunk.
+-void drawButton(juce::Graphics& g, juce::Rectangle<float> r, bool down) {
+-    g.setColour(down ? kButtonDown : kButton);
++// A vertical gradient over r.
++juce::ColourGradient down(juce::Colour top, juce::Colour bottom, juce::Rectangle<float> r) {
++    return juce::ColourGradient::vertical(top, r.getY(), bottom, r.getBottom());
++}
++
++// A raised cap in a dark well, lit from above; pressed, it sits lower and darker.
++void drawButton(juce::Graphics& g, juce::Rectangle<float> r, bool pressed, juce::Colour cap = kButton) {
++    g.setColour(juce::Colour(0xff050506));
+@@ -58,8 +76,9 @@ void drawButton(juce::Graphics& g, juce::Rectangle<float> r, bool down) {
+-    if (!down) {
+-        juce::Graphics::ScopedSaveState s(g);
+-        g.reduceClipRegion(r.withTop(r.getBottom() - 3).toNearestInt());
+-        g.setColour(kButtonShade);
+-        g.fillRoundedRectangle(r.reduced(1), 2.0f);
+-    }
+-    g.setColour(down ? kButtonShade : kButtonEdge);
+-    g.drawRoundedRectangle(r.reduced(0.5f), 3.0f, 1.0f);
++    g.setColour(juce::Colours::white.withAlpha(0.10f));  // the well's lower lip
++    g.fillRect(r.getX() + 3, r.getBottom() - 1, r.getWidth() - 6, 1.0f);
++    auto c = r.reduced(1.5f);
++    c = pressed ? c.withTrimmedTop(2.0f) : c.withTrimmedBottom(2.0f);
++    g.setGradientFill(pressed ? down(cap.darker(0.5f), cap.darker(0.2f), c) : down(cap.brighter(0.28f), cap.darker(0.25f), c));
++    g.fillRoundedRectangle(c, 2.0f);
++    if (pressed) return;
++    g.setColour(juce::Colours::white.withAlpha(0.28f));
++    g.fillRect(c.getX() + 2, c.getY(), c.getWidth() - 4, 1.2f);
+@@ -105 +124,6 @@ juce::Font labelFont(float height, bool bold) {
+-    return juce::Font(juce::FontOptions("Segoe UI", height, bold ? juce::Font::bold : juce::Font::plain));
++    // Saira Semi Condensed Medium (SIL OFL 1.1), compiled in: near the instrument's print, and the same on every system.
++    static const juce::Typeface::Ptr face = juce::Typeface::createSystemTypefaceFor(
++        TsArt::SairaSemiCondensedMedium_ttf, static_cast<size_t>(TsArt::SairaSemiCondensedMedium_ttfSize));
++    if (face == nullptr) return juce::Font(juce::FontOptions("Segoe UI", height, bold ? juce::Font::bold : juce::Font::plain));
++    // Its line is taller than Segoe UI's for the same letters.
++    return juce::Font(juce::FontOptions(face)).withHeight(height * 1.13f);
+@@ -224 +248 @@ public:
+-        drawButton(g, r, down_);
++        drawButton(g, r, down_, kind_ == ens::app::Event::Kind::PatchSelect ? kPatch : kButton);
+@@ -289,2 +313,4 @@ public:
+-            g.setColour(kLedOn.withAlpha(0.35f));
+-            g.fillRoundedRectangle(r.expanded(3), 4.0f);
++            g.setColour(kLedOn.withAlpha(0.16f));
++            g.fillRoundedRectangle(r.expanded(4), 5.0f);
++            g.setColour(kLedOn.withAlpha(0.30f));
++            g.fillRoundedRectangle(r.expanded(2), 3.5f);
+@@ -293,0 +320,3 @@ public:
++        if (!on) return;
++        g.setColour(juce::Colour(0xffffb9a8));
++        g.fillRoundedRectangle(r.reduced(2.5f, 1.8f), 1.0f);
+@@ -311 +340,8 @@ public:
+-        box(g, getLocalBounds().toFloat(), kVfdBack, kEdge, 4.0f, 2.0f);
++        // A smoked window set into the panel, with a faint reflection over its upper half.
++        const auto win = getLocalBounds().toFloat();
++        box(g, win, kVfdBack, juce::Colour(0xff000000), 5.0f, 2.0f);
++        g.setGradientFill(down(juce::Colour(0xff17181d), juce::Colour(0xff0a0b0d), win.withTrimmedBottom(win.getHeight() * 0.55f)));
++        g.fillRoundedRectangle(win.reduced(2).withTrimmedBottom(win.getHeight() * 0.55f), 4.0f);
++        g.setColour(juce::Colours::white.withAlpha(0.12f));
++        g.fillRect(win.getX() + 5, win.getBottom() - 1, win.getWidth() - 10, 1.0f);
++        juce::Path glow;  // every lit character, for the glow
+@@ -350 +386 @@ public:
+-                    glyph.draw(g);
++                    glyph.createPath(glow);
+@@ -354 +390 @@ public:
+-                    g.fillRoundedRectangle(bar, bar.getHeight() / 2.0f);
++                    glow.addRoundedRectangle(bar, bar.getHeight() / 2.0f);
+@@ -357,0 +394,7 @@ public:
++        // The phosphor's glow: two soft halos, then the characters.
++        g.setColour(kVfd.withAlpha(0.07f));
++        g.strokePath(glow, juce::PathStrokeType(9.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
++        g.setColour(kVfd.withAlpha(0.16f));
++        g.strokePath(glow, juce::PathStrokeType(4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
++        g.setColour(kVfd);
++        g.fillPath(glow);
+@@ -376,3 +419,22 @@ public:
+-        box(g, r, kBack, kButtonEdge, 4.0f, 2.0f);
+-        const auto slot = r.reduced(26.0f, 22.0f);
+-        box(g, slot, kGroove, kEdge, 2.0f);
++        // The deep recess of the photo: four slanted walls, lit from above left, down to a dark floor.
++        const auto slot = r.reduced(26.0f, 22.0f).withTrimmedBottom(14.0f).translated(0.0f, 5.0f);
++        const auto wall = [&g](juce::Point<float> a, juce::Point<float> b, juce::Point<float> c, juce::Point<float> d,
++                               juce::Colour outer, juce::Colour inner) {
++            juce::Path p;
++            p.startNewSubPath(a);
++            p.lineTo(b);
++            p.lineTo(c);
++            p.lineTo(d);
++            p.closeSubPath();
++            g.setGradientFill(juce::ColourGradient(outer, (a + b) / 2.0f, inner, (c + d) / 2.0f, false));
++            g.fillPath(p);
++        };
++        const juce::Colour deep(0xff060607);
++        wall(r.getTopLeft(), r.getTopRight(), slot.getTopRight(), slot.getTopLeft(), juce::Colour(0xff101114), deep);
++        wall(r.getTopLeft(), r.getBottomLeft(), slot.getBottomLeft(), slot.getTopLeft(), juce::Colour(0xff25272b), deep);
++        wall(r.getTopRight(), r.getBottomRight(), slot.getBottomRight(), slot.getTopRight(), juce::Colour(0xff2e3035), juce::Colour(0xff101113));
++        wall(r.getBottomLeft(), r.getBottomRight(), slot.getBottomRight(), slot.getBottomLeft(), juce::Colour(0xff3d4046), juce::Colour(0xff17181b));
++        g.setGradientFill(down(juce::Colour(0xff030304), juce::Colour(0xff0e0f11), slot));
++        g.fillRect(slot);
++        g.setColour(juce::Colour(0xff000000));
++        g.drawRect(r, 2.0f);
+@@ -433,0 +496 @@ public:
++            // The slot, then a concave cap with the photo's white line and a shadow under it.
+@@ -434,0 +498 @@ public:
++            const auto slot = r.withSizeKeepingCentre(7.0f, r.getHeight() - 14.0f);
+@@ -436 +500,3 @@ public:
+-            g.fillRect(r.withSizeKeepingCentre(6.0f, r.getHeight() - 16.0f));
++            g.fillRoundedRectangle(slot, 3.0f);
++            g.setColour(juce::Colours::white.withAlpha(0.14f));
++            g.fillRect(slot.getRight(), slot.getY() + 3, 1.0f, slot.getHeight() - 6);
+@@ -438,3 +504,12 @@ public:
+-            box(g, cap, kCap, kCapEdge, 3.0f);
+-            g.setColour(kCapEdge.brighter(0.4f));
+-            g.fillRect(cap.withSizeKeepingCentre(cap.getWidth() - 8.0f, 2.0f));
++            g.setGradientFill(down(juce::Colours::black.withAlpha(0.8f), juce::Colours::transparentBlack,
++                                   cap.withY(cap.getBottom()).withHeight(10)));
++            g.fillRect(cap.withY(cap.getBottom()).withHeight(10));
++            auto body = down(juce::Colour(0xff5b5e64), juce::Colour(0xff34363a), cap);
++            body.addColour(0.44, juce::Colour(0xff1b1c1f));
++            body.addColour(0.56, juce::Colour(0xff26272b));
++            g.setGradientFill(body);
++            g.fillRoundedRectangle(cap, 2.5f);
++            g.setColour(juce::Colours::white.withAlpha(0.3f));
++            g.fillRect(cap.getX() + 2, cap.getY(), cap.getWidth() - 4, 1.0f);
++            g.setColour(kBright);
++            g.fillRect(cap.withSizeKeepingCentre(cap.getWidth(), 2.4f));
+@@ -452,4 +527,11 @@ public:
+-        g.setColour(kCapEdge);
+-        g.fillRect(0.0f, (1 - v) * (r.getHeight() - 6), r.getWidth(), 6.0f);
+-        g.setColour(kWheelEdge);
+-        g.strokePath(shape, juce::PathStrokeType(2.0f));
++        // Round, not flat: dark towards the ends, a soft light above the middle.
++        auto round = down(juce::Colours::black.withAlpha(0.88f), juce::Colours::black.withAlpha(0.92f), r);
++        round.addColour(0.28, juce::Colours::black.withAlpha(0.15f));
++        round.addColour(0.42, juce::Colours::white.withAlpha(0.10f));
++        round.addColour(0.62, juce::Colours::black.withAlpha(0.20f));
++        g.setGradientFill(round);
++        g.fillAll();
++        g.setColour(juce::Colour(0xff9a9da3));  // the position, over the shading so it shows at the ends too
++        g.fillRect(3.0f, 3 + (1 - v) * (r.getHeight() - 11), r.getWidth() - 6, 5.0f);
++        g.setColour(juce::Colours::black);
++        g.strokePath(shape, juce::PathStrokeType(3.0f));
+@@ -536,2 +618 @@ public:
+-        g.setColour(black_ ? (lit ? kBlackShade : kBlack) : (lit ? kWhite.darker(0.15f) : kWhite));
+-        g.fillPath(shape);
++        const float w = r.getWidth(), h = r.getHeight();
+@@ -539,2 +620,32 @@ public:
+-            g.setColour(kBlackShade);
+-            g.fillRect(r.reduced(1).withTop(r.getBottom() - 8));
++            // The key's sides and sloping front, then its narrower top face; pressed, the front shows less.
++            g.setGradientFill(down(juce::Colour(0xff08080a), juce::Colour(0xff1d1e21), r));
++            g.fillPath(shape);
++            const auto top = r.reduced(w * 0.13f, 0).withTrimmedBottom(lit ? h * 0.045f : h * 0.085f);
++            auto face = down(juce::Colour(0xff141517), lit ? juce::Colour(0xff26282c) : juce::Colour(0xff3a3c42), top);
++            face.addColour(0.75, lit ? juce::Colour(0xff1b1c1f) : juce::Colour(0xff24262a));
++            g.setGradientFill(face);
++            g.fillRoundedRectangle(top, 3.0f);
++            g.setColour(juce::Colours::white.withAlpha(lit ? 0.10f : 0.22f));
++            g.fillRect(top.getX() + 3, top.getBottom() - 1.5f, top.getWidth() - 6, 1.5f);
++            g.fillRect(top.getX(), top.getY(), 1.0f, top.getHeight() - 4);
++        } else {
++            auto face = down(kWhite.darker(0.10f), kWhite.brighter(0.3f), r);
++            face.addColour(0.12, kWhite);
++            g.setGradientFill(face);
++            g.fillPath(shape);
++            // The front edge, the shadow of the case over the key's back and of the black key to its left.
++            g.setGradientFill(down(juce::Colour(0x00000000), juce::Colour(0x38000000), r.withTop(h - 12)));
++            g.fillRect(r.withTop(h - 12).reduced(2, 0).withTrimmedBottom(2));
++            const float back = lit ? 34.0f : 20.0f;
++            g.setGradientFill(down(juce::Colour(0x90000000), juce::Colour(0x00000000), r.withHeight(back)));
++            g.fillRect(r.withHeight(back));
++            const int n = c_.id % 12;
++            if (n != 0 && n != 5 && c_.id != ens::ts::keyRange(model_).lowest) {  // C, F and the lowest key: no black key to the left
++                const juce::Rectangle<float> cast(w * 0.29f, 0.0f, w * 0.16f, h * 0.62f);
++                g.setGradientFill(juce::ColourGradient::horizontal(juce::Colour(0x66000000), cast.getX(), juce::Colour(0x00000000), cast.getRight()));
++                g.fillRect(cast);
++            }
++            if (lit) {
++                g.setColour(juce::Colour(0x1e000000));
++                g.fillPath(shape);
++            }
+@@ -690 +801,21 @@ public:
+-        g.fillAll(kPanel);  // the top panel; the strip's layer paints the rest (A139)
++        // The top panel (the strip's layer paints the rest, A139): the case's rim, then the control panel set into it.
++        const juce::Rectangle<float> all(0, 0, ens::app::kDesignW, ens::app::kTopH);
++        g.setGradientFill(down(juce::Colour(0xff2b2d31), juce::Colour(0xff1b1c1f), all.withHeight(46)));
++        g.fillRect(all);
++        const juce::Rectangle<float> plate(62, 46, ens::app::kDesignW - 124, ens::app::kTopH - 46);
++        g.setGradientFill(down(juce::Colour(0xff1d1e22), juce::Colour(0xff151619), plate));
++        g.fillRect(plate);
++        g.setColour(juce::Colours::black);
++        g.fillRect(plate.withHeight(2));
++        g.fillRect(plate.withWidth(2));
++        g.fillRect(plate.withLeft(plate.getRight() - 2));
++        g.setColour(juce::Colours::white.withAlpha(0.09f));
++        g.fillRect(plate.getX(), plate.getY() - 1.5f, plate.getWidth(), 1.5f);
++        for (const auto& l : ens::app::panelRules()) {
++            g.setColour(inkColour(l.ink).withAlpha(l.ink == Ink::Dim ? 0.6f : 0.85f));
++            const auto x0 = static_cast<float>(l.x0), x1 = static_cast<float>(l.x1), y = static_cast<float>(l.y);
++            g.fillRect(x0, y, x1 - x0, 1.6f);
++            if (l.tick == 0) continue;
++            g.fillRect(x0, y - 4, 1.6f, 5.0f);
++            g.fillRect(x1 - 1.6f, y - 4, 1.6f, 5.0f);
++        }
+@@ -708,4 +839,11 @@ public:
+-        g.fillAll(kPanel);
+-        g.setColour(kEdge);
+-        g.fillRect(60, 395, 2470, 2);
+-        g.setColour(kBack);
++        // The panel's lower edge, the case sloping down to the keys, the shadow at its front edge.
++        const juce::Rectangle<float> slope(0, ens::app::kTopH, ens::app::kDesignW, 158);
++        auto body = down(juce::Colour(0xff2a2c30), juce::Colour(0xff17181b), slope);
++        body.addColour(0.12, juce::Colour(0xff232529));
++        g.setGradientFill(body);
++        g.fillRect(slope);
++        g.setColour(juce::Colours::black);
++        g.fillRect(62.0f, static_cast<float>(ens::app::kTopH), ens::app::kDesignW - 124.0f, 2.5f);
++        g.setColour(juce::Colours::white.withAlpha(0.13f));
++        g.fillRect(62.0f, ens::app::kTopH + 2.5f, ens::app::kDesignW - 124.0f, 1.5f);
++        g.setGradientFill(down(juce::Colour(0xff17181b), kBack, {0, 540, ens::app::kDesignW, 380}));
+@@ -713 +851,8 @@ public:
+-        box(g, {62.0f, 552.0f, 266.0f, 352.0f}, kPanel, kEdge, 6.0f);
++        g.setGradientFill(down(juce::Colour(0xff121316), juce::Colour(0xff1f2125), {62, 552, 266, 352}));
++        g.fillRoundedRectangle(62, 552, 266, 352, 5.0f);
++        g.setColour(juce::Colours::black);
++        g.drawRoundedRectangle(62, 552, 266, 352, 5.0f, 2.0f);
++        g.setColour(juce::Colour(0xff08080a));  // the wells the patch buttons and wheels sit in
++        g.fillRoundedRectangle(103, 605, 87, 34, 4.0f);
++        g.fillRoundedRectangle(127, 680, 58, 206, 12.0f);
++        g.fillRoundedRectangle(214, 680, 58, 206, 12.0f);
+@@ -759 +904,2 @@ private:
+-            const float lastY = r.getY() + c->r.h / 2.0f + last * lineH / 2.0f;  // the last line's centre
++            // The last line sits next to its button, whether the label has one line or two (the photo).
++            const float lastY = r.getBottom() - lineH / 2.0f;
+@@ -762 +908 @@ private:
+-            g.setColour(c->ink == Ink::Bright ? kBright : c->ink == Ink::Dim ? kDim : kText);
++            g.setColour(inkColour(c->ink));
+diff --git a/src/app/panel_layout.cpp b/src/app/panel_layout.cpp
+--- a/src/app/panel_layout.cpp
++++ b/src/app/panel_layout.cpp
+@@ -31,4 +31,5 @@ constexpr int kKeysX = 335, kKeysY = 555, kKeysW = 2140, kKeysH = 350;
+-void block(std::vector<Control>& t, int x0, int pitch, int cols, const char* const* labels, const Button* buttons) {
+-    // Three rows of 36 x 14 buttons at y 138, 193, 248 with a two-line label above each; labels and
+-    // buttons are given row by row.
+-    static const int rowY[3] = {138, 193, 248};
++void block(std::vector<Control>& t, int x0, int pitch, int cols, const char* const* labels, const Button* buttons,
++           const Ink* inks) {
++    // Three rows of 42 x 16 buttons with a two-line label above each, spread over the panel's height so the labels
++    // can be larger than the photo's; labels and buttons are given row by row, the ink per row.
++    static const int rowY[3] = {112, 174, 236};
+@@ -38,2 +39,2 @@ void block(std::vector<Control>& t, int x0, int pitch, int cols, const char* con
+-            t.push_back({K::Label, -1, {x - 4, rowY[r] - 24, 44, 22}, labels[i], Ink::Text});
+-            t.push_back({K::Button, B(buttons[i]), {x, rowY[r], 36, 14}, labels[i]});
++            t.push_back({K::Label, -1, {x - 3, rowY[r] - 32, 48, 28}, labels[i], inks[r]});
++            t.push_back({K::Button, B(buttons[i]), {x, rowY[r], 42, 16}, labels[i]});
+@@ -58,2 +59,2 @@ std::vector<Control> build(ts::Model m) {
+-        {K::Label, -1, {478, 342, 62, 14}, "Volume"},
+-        {K::Label, -1, {680, 342, 62, 14}, "Data Entry"},
++        {K::Label, -1, {474, 338, 70, 17}, "Volume"},
++        {K::Label, -1, {672, 338, 78, 17}, "Data Entry"},
+@@ -80,4 +81,6 @@ std::vector<Control> build(ts::Model m) {
+-        {K::Label, -1, {800, 346, 37, 24}, "Seqs\nSongs"},
+-        {K::Label, -1, {839, 346, 37, 24}, "Presets"},
+-        {K::Label, -1, {878, 346, 37, 24}, "Sounds"},
+-        {K::Label, -1, {917, 346, 37, 24}, "BankSet"},
++        {K::Label, -1, {800, 347, 37, 15}, "Seqs", Ink::Green},
++        {K::Label, -1, {800, 362, 37, 15}, "Songs", Ink::Green},
++        {K::Label, -1, {838, 348, 38, 14}, "Presets"},
++        {K::Label, -1, {837, 362, 40, 13}, "(Write)", Ink::Dim},
++        {K::Label, -1, {878, 348, 37, 14}, "Sounds"},
++        {K::Label, -1, {917, 348, 40, 14}, "BankSet"},
+@@ -86,4 +89,4 @@ std::vector<Control> build(ts::Model m) {
+-        {K::Label, -1, {962, 284, 34, 14}, "Bank"},
+-        {K::Label, -1, {998, 350, 76, 12}, "User RAM BankSets", Ink::Dim},
+-        {K::Label, -1, {1077, 350, 236, 12}, "ROM BankSets", Ink::Dim},
+-        {K::Label, -1, {1314, 350, 77, 12}, "Sampled Sound BankSets", Ink::Dim},
++        {K::Label, -1, {936, 284, 36, 15}, "Bank"},
++        {K::Label, -1, {978, 354, 112, 14}, "User RAM BankSets"},
++        {K::Label, -1, {1077, 354, 197, 14}, "ROM BankSets"},
++        {K::Label, -1, {1276, 354, 136, 14}, "Sampled Sound BankSets", Ink::Violet},
+@@ -92,4 +95,24 @@ std::vector<Control> build(ts::Model m) {
+-        {K::Label, -1, {1465, 92, 140, 14}, "Track Parameters"},
+-        {K::Label, -1, {1765, 92, 140, 14}, "Programming"},
+-        {K::Label, -1, {1506, 346, 76, 14}, "Seq/Song Tracks"},
+-        {K::Label, -1, {1654, 346, 36, 12}, "Continue", Ink::Dim},
++        {K::Label, -1, {1430, 57, 144, 17}, "Track Parameters"},
++        {K::Label, -1, {1768, 57, 190, 17}, "Programming"},
++        {K::Label, -1, {1479, 356, 96, 15}, "Seq/Song Tracks", Ink::Green},
++        {K::Label, -1, {1641, 348, 60, 15}, "Continue", Ink::Green},
++        {K::Label, -1, {1768, 347, 42, 13}, "Edit", Ink::Violet},
++        {K::Label, -1, {1768, 360, 186, 15}, "Sampled Sounds", Ink::Violet},
++        {K::Label, -1, {1862, 254, 48, 12}, "Layer", Ink::Violet},
++        {K::Label, -1, {1910, 254, 48, 12}, "Effects", Ink::Violet},
++
++        // The names of the sockets behind the panel, as printed along its top edge.
++        {K::Label, -1, {426, 57, 60, 13}, "Phones", Ink::Dim},
++        {K::Label, -1, {512, 57, 70, 13}, "Main Out", Ink::Dim},
++        {K::Label, -1, {490, 73, 56, 12}, "Left/Mono", Ink::Dim},
++        {K::Label, -1, {548, 73, 60, 12}, "Right/Mono", Ink::Dim},
++        {K::Label, -1, {642, 57, 70, 13}, "AUX Out", Ink::Dim},
++        {K::Label, -1, {620, 73, 56, 12}, "Left/Mono", Ink::Dim},
++        {K::Label, -1, {678, 73, 60, 12}, "Right/Mono", Ink::Dim},
++        {K::Label, -1, {776, 57, 60, 13}, "Pedal/CV", Ink::Dim},
++        {K::Label, -1, {848, 57, 80, 13}, "Foot Switch 1", Ink::Dim},
++        {K::Label, -1, {940, 57, 80, 13}, "Foot Switch 2", Ink::Dim},
++        {K::Label, -1, {1090, 57, 60, 13}, "MIDI", Ink::Dim},
++        {K::Label, -1, {1050, 73, 40, 12}, "In", Ink::Dim},
++        {K::Label, -1, {1100, 73, 40, 12}, "Out", Ink::Dim},
++        {K::Label, -1, {1150, 73, 40, 12}, "Thru", Ink::Dim},
+@@ -109 +132 @@ std::vector<Control> build(ts::Model m) {
+-        t.push_back({K::Label, -1, {x + 10, 286, 16, 14}, digit[n], Ink::Bright});
++        t.push_back({K::Label, -1, {x + 8, 283, 20, 16}, digit[n], Ink::Bright});
+@@ -119 +142,2 @@ std::vector<Control> build(ts::Model m) {
+-    block(t, 1466, 40, 3, trackLabels, trackButtons);
++    static const Ink plain[3] = {Ink::Text, Ink::Text, Ink::Text}, seq[3] = {Ink::Text, Ink::Green, Ink::Green};
++    block(t, 1432, 48, 3, trackLabels, trackButtons, plain);
+@@ -126 +150 @@ std::vector<Control> build(ts::Model m) {
+-    block(t, 1618, 40, 3, seqLabels, seqButtons);
++    block(t, 1600, 48, 3, seqLabels, seqButtons, seq);
+@@ -133 +157 @@ std::vector<Control> build(ts::Model m) {
+-    block(t, 1766, 40, 4, progLabels, progButtons);
++    block(t, 1768, 48, 4, progLabels, progButtons, plain);
+@@ -135 +159 @@ std::vector<Control> build(ts::Model m) {
+-    // Fourth row: 36 x 26 buttons at y 316, a two-line label above and the LED over each.
++    // Fourth row: 42 x 26 buttons at y 316, a two-line label above and the LED over each.
+@@ -140,0 +165 @@ std::vector<Control> build(ts::Model m) {
++        Ink ink = Ink::Text;
+@@ -143,5 +168,5 @@ std::vector<Control> build(ts::Model m) {
+-        {1466, Button::ReplaceTrackSound, 6, "Replace\nTrack Sound"}, {1506, Button::Tracks1to6, 7, "1-6"},
+-        {1546, Button::Tracks7to12, 15, "7-12"}, {1618, Button::Record, -1, "Record"},
+-        {1658, Button::StopContinue, -1, "Stop"}, {1698, Button::Play, -1, "Play"},
+-        {1766, Button::SelectVoice, -1, "Select\nVoice"}, {1806, Button::Copy, -1, "Copy"},
+-        {1846, Button::Write, -1, "Write\nProgram"}, {1886, Button::Compare, 14, "Compare"},
++        {1432, Button::ReplaceTrackSound, 6, "Replace\nTrk Sound"}, {1480, Button::Tracks1to6, 7, "1-6", Ink::Green},
++        {1528, Button::Tracks7to12, 15, "7-12", Ink::Green}, {1600, Button::Record, -1, "Record", Ink::Green},
++        {1648, Button::StopContinue, -1, "Stop", Ink::Green}, {1696, Button::Play, -1, "Play", Ink::Green},
++        {1768, Button::SelectVoice, -1, "Select\nVoice"}, {1816, Button::Copy, -1, "Copy"},
++        {1864, Button::Write, -1, "Write\nProgram"}, {1912, Button::Compare, 14, "Compare"},
+@@ -150,3 +175,3 @@ std::vector<Control> build(ts::Model m) {
+-        t.push_back({K::Button, B(r.b), {r.x, 316, 36, 26}, r.label});
+-        t.push_back({K::Label, -1, {r.x - 4, 274, 44, 22}, r.label});
+-        if (r.led >= 0) t.push_back({K::Led, r.led, {r.x + 13, 300, 10, 6}, r.label});
++        t.push_back({K::Button, B(r.b), {r.x, 316, 42, 26}, r.label});
++        t.push_back({K::Label, -1, {r.x - 3, 270, 48, 28}, r.label, r.ink});
++        if (r.led >= 0) t.push_back({K::Led, r.led, {r.x + 16, 302, 10, 6}, r.label});
+@@ -160,2 +185,2 @@ std::vector<Control> build(ts::Model m) {
+-    t.push_back({K::Label, -1, {135, 890, 42, 14}, "Pitch"});
+-    t.push_back({K::Label, -1, {222, 890, 42, 14}, "Mod"});
++    t.push_back({K::Label, -1, {130, 888, 52, 16}, "Pitch"});
++    t.push_back({K::Label, -1, {217, 888, 52, 16}, "Mod"});
+@@ -194,0 +220,14 @@ std::vector<Control> build(ts::Model m) {
++const std::vector<Rule>& panelRules() {
++    static const std::vector<Rule> rules = {
++        {1432, 1444, 66, 0, Ink::Text},   {1560, 1570, 66, 0, Ink::Text},    // Track Parameters
++        {1768, 1812, 66, 0, Ink::Text},   {1914, 1954, 66, 0, Ink::Text},    // Programming
++        {974, 992, 292, 0, Ink::Text},                                       // Bank
++        {998, 1074, 351, 1, Ink::Text},   {1080, 1311, 351, 1, Ink::Text},   // User RAM, ROM
++        {1317, 1391, 351, 1, Ink::Violet}, {1480, 1570, 351, 1, Ink::Green},  // Sampled Sound, Seq/Song Tracks
++        {1768, 1800, 368, 0, Ink::Violet}, {1922, 1954, 368, 0, Ink::Violet},  // Sampled Sounds
++        {492, 604, 71, 0, Ink::Dim},      {622, 734, 71, 0, Ink::Dim},       // Main Out, AUX Out
++        {1056, 1186, 71, 0, Ink::Dim},                                       // MIDI
++    };
++    return rules;
++}
++
+diff --git a/src/app/panel_layout.h b/src/app/panel_layout.h
+--- a/src/app/panel_layout.h
++++ b/src/app/panel_layout.h
+@@ -23 +23,2 @@ enum class ControlKind : uint8_t { Button, Led, Slider, Wheel, Patch, Display, K
+-enum class Ink : uint8_t { Text, Bright, Dim, Decal };
++// Green: the sequencer's and song functions, Violet: the sampled sounds', as printed on the instrument.
++enum class Ink : uint8_t { Text, Bright, Dim, Decal, Green, Violet };
+@@ -46,0 +48,8 @@ constexpr Rect kDisplayText = {820, 170, 565, 58};
++// The printed lines that group labels (the photo): horizontal, from x0 to x1 at y; tick: short ends pointing up (-1),
++// none (0).
++struct Rule {
++    int x0, x1, y, tick;
++    Ink ink;
++};
++const std::vector<Rule>& panelRules();
++
+diff --git a/tools/dist.sh b/tools/dist.sh
+--- a/tools/dist.sh
++++ b/tools/dist.sh
+@@ -49,0 +50 @@ if [ "$(uname -s)" = Darwin ]; then
++    cp app/resources/fonts/OFL-Saira.txt "$out/OFL-Saira.txt"
+@@ -52,0 +54 @@ if [ "$(uname -s)" = Darwin ]; then
++        cp app/resources/fonts/OFL-Saira.txt "$out/$bundle/Contents/Resources/OFL-Saira.txt"
+@@ -74,0 +77 @@ else
++    cp app/resources/fonts/OFL-Saira.txt "$out/OFL-Saira.txt"
+@@ -75,0 +79 @@ else
++    cp app/resources/fonts/OFL-Saira.txt "$out/TS Reborn.vst3/Contents/Resources/OFL-Saira.txt"
