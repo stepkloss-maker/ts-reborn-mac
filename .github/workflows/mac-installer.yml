@@ -6,11 +6,6 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  linux-test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: echo "GitHub fuehrt Auftraege fuer dieses Konto aus."
   build:
     strategy:
       fail-fast: false
@@ -32,6 +27,7 @@ jobs:
           export CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.ncpu)
           cmake -S . -B build-dist-mac -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DENS_BUILD_APP=ON "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
           bash tools/dist.sh
+          tar -czf ../bundles.tar.gz -C dist .
       - name: Installationspaket erstellen
         run: |
           set -euo pipefail
@@ -44,7 +40,7 @@ jobs:
             codesign --verify --deep --strict "root-$1/$2"
             lipo -archs "root-$1/$2/Contents/MacOS/TS Reborn"
             pkgbuild --analyze --root "root-$1" "$1.plist"
-            /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$1.plist"
+            if [ "$1" = app ]; then /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$1.plist"; fi
             pkgbuild --root "root-$1" --component-plist "$1.plist" --install-location "$3" --identifier "$id.$1" --version "$VERSION" "parts/$1.pkg"
           }
           make_part app "TS Reborn.app" /Applications
@@ -68,8 +64,19 @@ jobs:
           XML
           productbuild --distribution distribution.xml --package-path parts "out/TS-Reborn-$VERSION-macOS-universal.pkg"
           ls -l out
+      - name: Installer testweise installieren
+        run: |
+          sudo installer -pkg out/*.pkg -target /
+          for p in "/Applications/TS Reborn.app" "/Library/Audio/Plug-Ins/VST3/TS Reborn.vst3" "/Library/Audio/Plug-Ins/Components/TS Reborn.component"; do
+            codesign --verify --deep --strict "$p" && echo "OK: $p"
+          done
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: TS-Reborn-macOS-${{ matrix.mac }}
           path: out/*.pkg
-          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: Rohdateien-${{ matrix.mac }}
+          path: bundles.tar.gz
