@@ -1,12 +1,22 @@
 # Baut den macOS-Installer von TS Reborn 1.3.0 (ohne ROMs).
 # Quellcode: https://github.com/rommix0/ensoniq-ts-reborn (AGPL-3.0)
+# Mehrere Mac-Typen parallel, weil GitHub nicht immer einen freien Mac hat. Ein gruener Lauf genuegt.
 name: Mac-Installer
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
+  linux-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "GitHub fuehrt Auftraege fuer dieses Konto aus."
   build:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26, macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
     env:
       VERSION: 1.3.0
@@ -60,6 +70,6 @@ jobs:
           ls -l out
       - uses: actions/upload-artifact@v4
         with:
-          name: TS-Reborn-macOS
+          name: TS-Reborn-macOS-${{ matrix.mac }}
           path: out/*.pkg
           if-no-files-found: error
