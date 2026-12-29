@@ -1,0 +1,65 @@
+# Baut den macOS-Installer von TS Reborn 1.3.0 (ohne ROMs).
+# Quellcode: https://github.com/rommix0/ensoniq-ts-reborn (AGPL-3.0)
+name: Mac-Installer
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      VERSION: 1.3.0
+      COMMIT: e517dbd4c3dc2b68924feb8bb1788d5561a81f65
+    steps:
+      - name: Quellcode laden
+        run: |
+          git clone --depth 1 --branch "v$VERSION" https://github.com/rommix0/ensoniq-ts-reborn.git src
+          test "$(git -C src rev-parse HEAD)" = "$COMMIT"
+      - name: App und Plugins bauen
+        working-directory: src
+        run: |
+          export CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.ncpu)
+          cmake -S . -B build-dist-mac -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DENS_BUILD_APP=ON "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          bash tools/dist.sh
+      - name: Installationspaket erstellen
+        run: |
+          set -euo pipefail
+          dist="src/dist/TS Reborn-$VERSION-macos"
+          id=com.tsreborn.tsreborn.pkg
+          mkdir -p parts out
+          make_part() {
+            mkdir -p "root-$1"
+            cp -R "$dist/$2" "root-$1/"
+            codesign --verify --deep --strict "root-$1/$2"
+            lipo -archs "root-$1/$2/Contents/MacOS/TS Reborn"
+            pkgbuild --analyze --root "root-$1" "$1.plist"
+            /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$1.plist"
+            pkgbuild --root "root-$1" --component-plist "$1.plist" --install-location "$3" --identifier "$id.$1" --version "$VERSION" "parts/$1.pkg"
+          }
+          make_part app "TS Reborn.app" /Applications
+          make_part vst3 "TS Reborn.vst3" /Library/Audio/Plug-Ins/VST3
+          make_part au "TS Reborn.component" /Library/Audio/Plug-Ins/Components
+          cat > distribution.xml <<XML
+          <?xml version="1.0" encoding="utf-8"?>
+          <installer-gui-script minSpecVersion="2">
+            <title>TS Reborn $VERSION</title>
+            <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+            <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
+            <volume-check><allowed-os-versions><os-version min="11.0"/></allowed-os-versions></volume-check>
+            <choices-outline><line choice="app"/><line choice="vst3"/><line choice="au"/></choices-outline>
+            <choice id="app" title="TS Reborn (App)"><pkg-ref id="$id.app"/></choice>
+            <choice id="vst3" title="VST3-Plugin"><pkg-ref id="$id.vst3"/></choice>
+            <choice id="au" title="Audio Unit (Logic, GarageBand)"><pkg-ref id="$id.au"/></choice>
+            <pkg-ref id="$id.app" version="$VERSION">app.pkg</pkg-ref>
+            <pkg-ref id="$id.vst3" version="$VERSION">vst3.pkg</pkg-ref>
+            <pkg-ref id="$id.au" version="$VERSION">au.pkg</pkg-ref>
+          </installer-gui-script>
+          XML
+          productbuild --distribution distribution.xml --package-path parts "out/TS-Reborn-$VERSION-macOS-universal.pkg"
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TS-Reborn-macOS
+          path: out/*.pkg
+          if-no-files-found: error
