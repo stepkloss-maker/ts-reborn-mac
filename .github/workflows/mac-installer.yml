@@ -1,5 +1,5 @@
-# Baut den macOS-Installer von TS Reborn 1.3.0 (ohne ROMs).
-# Quellcode: https://github.com/rommix0/ensoniq-ts-reborn (AGPL-3.0)
+# Baut den macOS-Installer von TS Reborn 1.3.0 (ohne ROMs) mit der Optik aus optik.patch.
+# Quellcode: https://github.com/rommix0/ensoniq-ts-reborn (AGPL-3.0), Schrift: Saira Semi Condensed (OFL 1.1)
 # Mehrere Mac-Typen parallel, weil GitHub nicht immer einen freien Mac hat. Ein gruener Lauf genuegt.
 name: Mac-Installer
 on: workflow_dispatch
@@ -16,11 +16,19 @@ jobs:
     env:
       VERSION: 1.3.0
       COMMIT: e517dbd4c3dc2b68924feb8bb1788d5561a81f65
+      FONT: https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/sairasemicondensed
     steps:
-      - name: Quellcode laden
+      - name: Quellcode laden und Optik einspielen
         run: |
+          set -euo pipefail
           git clone --depth 1 --branch "v$VERSION" https://github.com/rommix0/ensoniq-ts-reborn.git src
           test "$(git -C src rev-parse HEAD)" = "$COMMIT"
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/optik.patch" -o optik.patch
+          cd src
+          git apply --unidiff-zero ../optik.patch
+          curl -fsSL "$FONT/SairaSemiCondensed-Medium.ttf" -o app/resources/fonts/SairaSemiCondensed-Medium.ttf
+          curl -fsSL "$FONT/OFL.txt" -o app/resources/fonts/OFL-Saira.txt
+          echo "bd886bd6f632b4906a4f469c81ccb37b1f0d68d4c175bef7277c8addb86cff2d  app/resources/fonts/SairaSemiCondensed-Medium.ttf" | shasum -a 256 -c
       - name: App und Plugins bauen
         working-directory: src
         run: |
@@ -41,7 +49,7 @@ jobs:
             lipo -archs "root-$1/$2/Contents/MacOS/TS Reborn"
             pkgbuild --analyze --root "root-$1" "$1.plist"
             if [ "$1" = app ]; then /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$1.plist"; fi
-            pkgbuild --root "root-$1" --component-plist "$1.plist" --install-location "$3" --identifier "$id.$1" --version "$VERSION" "parts/$1.pkg"
+            pkgbuild --root "root-$1" --component-plist "$1.plist" --install-location "$3" --identifier "$id.$1" --version "$VERSION.1" "parts/$1.pkg"
           }
           make_part app "TS Reborn.app" /Applications
           make_part vst3 "TS Reborn.vst3" /Library/Audio/Plug-Ins/VST3
@@ -49,7 +57,7 @@ jobs:
           cat > distribution.xml <<XML
           <?xml version="1.0" encoding="utf-8"?>
           <installer-gui-script minSpecVersion="2">
-            <title>TS Reborn $VERSION</title>
+            <title>TS Reborn $VERSION Originaloptik</title>
             <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
             <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
             <volume-check><allowed-os-versions><os-version min="11.0"/></allowed-os-versions></volume-check>
@@ -57,12 +65,12 @@ jobs:
             <choice id="app" title="TS Reborn (App)"><pkg-ref id="$id.app"/></choice>
             <choice id="vst3" title="VST3-Plugin"><pkg-ref id="$id.vst3"/></choice>
             <choice id="au" title="Audio Unit (Logic, GarageBand)"><pkg-ref id="$id.au"/></choice>
-            <pkg-ref id="$id.app" version="$VERSION">app.pkg</pkg-ref>
-            <pkg-ref id="$id.vst3" version="$VERSION">vst3.pkg</pkg-ref>
-            <pkg-ref id="$id.au" version="$VERSION">au.pkg</pkg-ref>
+            <pkg-ref id="$id.app" version="$VERSION.1">app.pkg</pkg-ref>
+            <pkg-ref id="$id.vst3" version="$VERSION.1">vst3.pkg</pkg-ref>
+            <pkg-ref id="$id.au" version="$VERSION.1">au.pkg</pkg-ref>
           </installer-gui-script>
           XML
-          productbuild --distribution distribution.xml --package-path parts "out/TS-Reborn-$VERSION-macOS-universal.pkg"
+          productbuild --distribution distribution.xml --package-path parts "out/TS-Reborn-$VERSION-Originaloptik.pkg"
           ls -l out
       - name: Installer testweise installieren
         run: |
@@ -73,10 +81,24 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: TS-Reborn-macOS-${{ matrix.mac }}
+          name: TS-Reborn-Originaloptik-${{ matrix.mac }}
           path: out/*.pkg
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: Rohdateien-${{ matrix.mac }}
           path: bundles.tar.gz
+      - name: Bild der Oberflaeche auf dem Mac
+        continue-on-error: true
+        timeout-minutes: 30
+        working-directory: src
+        run: |
+          mkdir -p ../bild
+          cmake --build build-dist-mac --target TSReborn_AppTests --parallel "$(sysctl -n hw.ncpu)"
+          TSR_SNAPSHOT_DIR="$GITHUB_WORKSPACE/bild" "$(find build-dist-mac -type f -name TSReborn_AppTests -perm +111 | head -1)" || true
+          ls -l ../bild
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: Bild-${{ matrix.mac }}
+          path: bild/*.png
